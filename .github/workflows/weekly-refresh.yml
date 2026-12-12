@@ -46,7 +46,8 @@ jobs:
           key: copdem-glo30-ro-v1
 
       - name: Terrain model for gradients (cached)
-        run: timeout 3600 make download SOURCES=copdem || echo "copdem: download failed, gradients skipped this week"
+        run: |
+          timeout 3600 make download SOURCES=copdem || echo "copdem: download failed, gradients skipped this week"
 
       - name: Download and import public sources
         env:
