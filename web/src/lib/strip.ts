@@ -6,7 +6,7 @@ import {
 } from "./roads";
 
 interface Band {
-  id: string; // data type: surface, lanes, maxspeed, aadt, structures, curve, quality
+  id: string; // data type: surface, lanes, built_up, maxspeed, aadt, structures, curve, quality
   label: string;
   items: { f: number; t: number; color: string; text: string }[];
   ticks?: boolean; // narrow marks (bridges, tunnels)
@@ -39,6 +39,14 @@ export function bands(road: Road, s: Strings): Band[] {
       return { f, t, color: shade ?? "#a3a3a3", text: `${v} ${s.lanes.toLowerCase()}` };
     }),
   });
+  if (ev("built_up").length) {
+    out.push({
+      id: "built_up", label: s.built_up,
+      items: ev("built_up").map(([f, t, v]) => ({
+        f, t, color: "#b08a5a", text: `${s.built_up_in}${v && v !== "-" ? ` · ${v}` : ""} (${s.estimated_short})`,
+      })),
+    });
+  }
   out.push({
     id: "maxspeed", label: s.maxspeed,
     items: ev("maxspeed").map(([f, t, v]) => ({ f, t, color: speedColor(v), text: `${v} km/h` })),

@@ -90,6 +90,25 @@ local ferries = osm2pgsql.define_table({
     },
 })
 
+-- Settlement areas (landuse=residential, place polygons): evidence for built-up stretches.
+local settlements = osm2pgsql.define_table({
+    name = 'osm_settlements',
+    schema = SCHEMA,
+    ids = { type = 'any', id_column = 'osm_id', type_column = 'osm_type' },
+    columns = {
+        { column = 'kind', type = 'text', not_null = true },  -- 'residential' or the place value
+        { column = 'name', type = 'text' },
+        { column = 'geom', type = 'multipolygon', projection = SRID, not_null = true },
+    },
+})
+local SETTLEMENT_PLACES = { city = true, town = true, village = true, hamlet = true, suburb = true }
+
+local function settlement_kind(t)
+    if t.landuse == 'residential' then return 'residential' end
+    if t.place and SETTLEMENT_PLACES[t.place] then return t.place end
+    return nil
+end
+
 -- Named places, to orient roads whose official route runs from one locality to another.
 local PLACE_TYPES = {
     city = true, town = true, village = true, hamlet = true, suburb = true,
@@ -112,6 +131,14 @@ local function point_kind(t)
     if t.railway == 'level_crossing' then return 'level_crossing' end
     if t.barrier == 'toll_booth' then return 'toll_booth' end
     if t.barrier == 'border_control' then return 'border_control' end
+    if t.highway == 'speed_camera' then return 'speed_camera' end
+    if t.highway == 'bus_stop' or (t.public_transport == 'platform' and t.bus == 'yes') then
+        return 'bus_stop'
+    end
+    if t.maxheight or t.maxweight or t.maxaxleload or t.barrier == 'height_restrictor' then
+        return 'limit'
+    end
+    if t.traffic_sign and t.traffic_sign:find('city_limit') then return 'city_limit' end
     return nil
 end
 
@@ -133,6 +160,10 @@ end
 
 function osm2pgsql.process_way(object)
     local t = object.tags
+    local sk = settlement_kind(t)
+    if sk and object.is_closed then
+        settlements:insert({ kind = sk, name = t.name, geom = object:as_multipolygon() })
+    end
     if t.route == 'ferry' then
         ferries:insert({ name = t.name, tags = t, geom = object:as_linestring() })
         return
@@ -158,6 +189,12 @@ end
 
 function osm2pgsql.process_relation(object)
     local t = object.tags
+    if t.type == 'multipolygon' or t.type == 'boundary' then
+        local sk = settlement_kind(t)
+        if sk then
+            settlements:insert({ kind = sk, name = t.name, geom = object:as_multipolygon() })
+        end
+    end
     if t.type == 'boundary' and t.boundary == 'administrative' and t.admin_level == '4' then
         counties:insert({ name = t.name, tags = t, geom = object:as_multipolygon() })
         return

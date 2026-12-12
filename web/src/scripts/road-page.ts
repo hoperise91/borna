@@ -13,7 +13,7 @@ import { liveStrip } from "../lib/strip";
 
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const ATTR_ORDER = ["surface", "lanes", "maxspeed", "aadt", "width", "bridge", "tunnel"];
+const ATTR_ORDER = ["surface", "lanes", "maxspeed", "aadt", "width", "bridge", "tunnel", "built_up"];
 
 export async function initRoadPage(root: HTMLElement) {
   // Precision details are for the maintainer only (?detalii=1 on the map turns them on).
@@ -79,7 +79,7 @@ export async function initRoadPage(root: HTMLElement) {
 
     ${onMap ? `<h2>${esc(s.strip_title)}</h2>
       <div class="card rp-strip"><div id="rp-strip"></div></div>
-      <p class="rp-note">${esc(s.strip_note)}</p>` : ""}
+      <p class="rp-note">${esc(s.strip_note)}${road.attributes.built_up ? ` ${esc(s.built_up)}: ${esc(s.built_up_note)}.` : ""}</p>` : ""}
 
     ${road.counties?.length ? `<h2>${esc(s.by_county)}</h2>
       <div class="table-wrap"><table><thead><tr><th>${esc(s.county)}</th><th class="num">${esc(s.km_from)}</th>

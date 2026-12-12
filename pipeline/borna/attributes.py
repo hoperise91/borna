@@ -5,6 +5,7 @@ Every attribute value is placed on a road's km range and keeps its source, date 
   - open AADT (Directive 2002/49/CE major-roads reporting, data.gov.ro): aadt per section
   - European routes (OSM route relations network=e-road): eroad = 'E60' on the roads they follow
   - horizontal curves from Bornă's own (OSM-derived) centrelines: curve (see curves.py)
+  - built-up stretches, estimated from OSM tags and settlement areas: built_up (see builtup.py)
 
 A way or section is placed by measuring its two ends on the road's calibrated segments (as
 borna.measure() does, but in memory), kept only if its midpoint lies on the road (within
@@ -180,10 +181,12 @@ def eroad_events(conn, manifest: dict, roads, by_key) -> None:
 
 
 def main() -> int:
+    from borna.builtup import built_up_events  # imports this module
+
     with psycopg.connect(PG_DSN) as conn:
         roads, by_key = load_roads(conn)
         for source_id, fn in (("osm", osm_events), ("osm", eroad_events), ("osm", curve_events),
-                               ("aadt_end", aadt_events)):
+                               ("osm", built_up_events), ("aadt_end", aadt_events)):
             manifest = sources.read_manifest(source_id)
             if not manifest:
                 print(f"attributes: {source_id}: no download, skipped", file=sys.stderr)

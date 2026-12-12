@@ -2,10 +2,10 @@
 // can colour the map. New data types become rows here, never new tabs.
 import type { Strings } from "./i18n";
 
-export type Mode = "category" | "surface" | "maxspeed" | "aadt" | "width" | "owner";
+export type Mode = "category" | "surface" | "built_up" | "maxspeed" | "aadt" | "width" | "owner";
 export type ObjectType = "junction" | "level_crossing" | "border" | "toll" | "ferry";
 export type DataId = "category" | "owner" | "eroad" | "surface" | "lanes" | "width" | "structures" | "curve"
-  | "maxspeed" | "aadt" | `obj_${ObjectType}`;
+  | "built_up" | "maxspeed" | "aadt" | `obj_${ObjectType}`;
 
 /** colour: can colour the map; object: a point object type, shown as map dots and listed nearby. */
 export interface DataType { id: DataId; label: keyof Strings; colour?: Mode; object?: ObjectType }
@@ -24,6 +24,7 @@ export const DATA_GROUPS: { label: keyof Strings; items: DataType[] }[] = [
     { id: "curve", label: "curves" },
   ] },
   { label: "grp_traffic", items: [
+    { id: "built_up", label: "built_up" },
     { id: "maxspeed", label: "layer_maxspeed", colour: "maxspeed" },
     { id: "aadt", label: "layer_aadt", colour: "aadt" },
   ] },
