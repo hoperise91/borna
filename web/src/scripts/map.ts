@@ -868,7 +868,7 @@ export function initMap(root: HTMLElement) {
     const stripLabels = onMap ? stripBands(road, s, { compact: true, only: stripOnly }).map((b) => b.label) : [];
     const sources = [road.legal_source?.split(" (")[0] ?? (road.lrs.status === "osm_only" ? "" : "HG 540/2000"),
       onMap ? "© OpenStreetMap (ODbL)" : "", srcIds.has("aadt_end") ? "MMAP, data.gov.ro (CC BY 4.0)" : "",
-      srcIds.has("copdem") ? "Copernicus DEM (© DLR e.V., © Airbus DS, EU/ESA)" : ""].filter(Boolean);
+      srcIds.has("copdem") ? "Copernicus WorldDEM-30 (© DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, COPERNICUS, EU/ESA)" : ""].filter(Boolean);
 
     view.innerHTML = `<section>${backBtn()}
       <div class="detail-head">${shield(road.ref, road.category, true)}

@@ -33,7 +33,7 @@ export function renderProfile(el: HTMLElement, road: Road, s: Strings, lang: str
     paths += `<path d="${line}L${x(pc.at(-1)![0]).toFixed(1)},${base}L${x(pc[0][0]).toFixed(1)},${base}Z" class="pf-area"/>`
       + `<path d="${line}" class="pf-line"/>`;
   }
-  const locale = lang === "ro" ? "ro-RO" : "en-GB";
+  const locale = ({ ro: "ro-RO", hu: "hu-HU" } as Record<string, string>)[lang] ?? "en-GB";
   const n = (v: number) => Math.round(v).toLocaleString(locale);
   let grid = "";
   const hStep = [10, 20, 50, 100, 200, 250, 500].find((st) => (hi - lo) / st <= 5) ?? 1000;
@@ -50,7 +50,7 @@ export function renderProfile(el: HTMLElement, road: Road, s: Strings, lang: str
       aria-label="${esc(s.profile_title)}">${grid}${paths}</svg>
     <p class="rp-note">${esc(s.profile_minmax.replace("{min}", n(hMin)).replace("{max}", n(hMax)))} ·
       ${esc(s.profile_climb.replace("{up}", n(p.up)).replace("{down}", n(p.down)))}.</p>
-    <p class="rp-note">${esc(s.gradient_note)} © DLR e.V. 2010–2014, © Airbus Defence and Space GmbH 2014–2018, Copernicus (EU, ESA).</p>`;
+    <p class="rp-note">${esc(s.gradient_note)} Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>`;
 }
 
 export function liveProfile(el: HTMLElement, road: Road, s: Strings, lang: string) {

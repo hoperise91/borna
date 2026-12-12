@@ -32,8 +32,10 @@ DATA_GOV_RO = "https://data.gov.ro/api/3/action/"
 # reporting: carries annualTrafficFlow per section. Only roads above 3M vehicles/year.
 # Copernicus DEM GLO-30 (30 m), as Cloud Optimized GeoTIFFs on the AWS open data registry.
 COPDEM = "https://copernicus-dem-30m.s3.amazonaws.com/"
-COPDEM_ATTRIBUTION = ("© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, "
-                      "provided under COPERNICUS by the European Union and ESA")
+# Required notice for adapted data (GLO-30-F licence, art. 6(b)).
+COPDEM_ATTRIBUTION = ("produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus "
+                      "Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European "
+                      "Union and ESA; all rights reserved")
 AADT_END_DATASET = "drumurile-principale-din-romania-din-afara-aglomerarilor-art-7-din-directiva-2002-49-ce"
 
 
@@ -315,7 +317,7 @@ def download_copdem() -> None:
         "copdem",
         name="Copernicus DEM GLO-30 (AWS open data registry)",
         url="https://registry.opendata.aws/copernicus-dem/",
-        licence="Copernicus DEM licence (free use and redistribution with attribution)",
+        licence="Copernicus DEM GLO-30-F Full, Free & Open licence",
         attribution=COPDEM_ATTRIBUTION,
         version="GLO-30 2021_1",
         files=sorted(files),

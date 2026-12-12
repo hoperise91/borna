@@ -24,6 +24,7 @@ SISTER = {"id": "szelveny", "name": "Szelvény", "data": "https://data.szelvenyk
           "site": "https://szelvenykm.hu"}
 # own national boundary: the union of the county polygons
 BOUNDARY_SQL = "SELECT ST_Boundary(ST_Union(geom)) FROM raw.osm_counties"
+EXCLUDE = ()  # road categories never linked (no km, or not a through road)
 BORDER_M = 400     # a road end this close to the border is a border end
 LINK_M = 500       # a sister road end this close to it continues the road
 NEAR_DEG = 0.03    # bbox prefilter on the sister index (~2-3 km)
@@ -42,16 +43,19 @@ def border_ends(conn) -> list[tuple]:
         SELECT ST_Subdivide(ST_Transform(b, {CRS_METRIC}), 64) AS g FROM ({BOUNDARY_SQL}) x(b)""")
     conn.execute("CREATE INDEX ON border_line USING gist (g)")
     rows = conn.execute(f"""
-        WITH ends AS (
-            SELECT s.road_id, s.km_from AS km, ST_StartPoint(s.geom) AS p FROM {SCHEMA}.road_segment s
+        WITH seg AS (
+            SELECT s.* FROM {SCHEMA}.road_segment s JOIN {SCHEMA}.road r USING (road_id)
+            WHERE r.category <> ALL(%s)
+        ), ends AS (
+            SELECT road_id, km_from AS km, ST_StartPoint(geom) AS p FROM seg
             UNION ALL
-            SELECT s.road_id, s.km_to, ST_EndPoint(s.geom) FROM {SCHEMA}.road_segment s
+            SELECT road_id, km_to, ST_EndPoint(geom) FROM seg
         )
         SELECT DISTINCT ON (e.road_id, round(e.km, 1)) e.road_id, e.km, ST_X(e.p), ST_Y(e.p)
         FROM ends e
         WHERE EXISTS (SELECT 1 FROM border_line b
                       WHERE ST_DWithin(b.g, ST_Transform(e.p, {CRS_METRIC}), {BORDER_M}))
-        ORDER BY e.road_id, round(e.km, 1), e.km""").fetchall()
+        ORDER BY e.road_id, round(e.km, 1), e.km""", (list(EXCLUDE),)).fetchall()
     conn.execute("DROP TABLE border_line")
     return rows
 
@@ -88,7 +92,13 @@ def find_links(ends: list[tuple], index: list, fetch) -> list[tuple]:
                 best = (road_id, float(km), key, ref, category, round(d))
         if best:
             links.append(best)
-    return links
+    # one link per road and sister road: the closest (both ends of a short road can be near)
+    closest: dict[tuple, tuple] = {}
+    for link in links:
+        k = (link[0], link[2])
+        if k not in closest or link[5] < closest[k][5]:
+            closest[k] = link
+    return sorted(closest.values(), key=lambda x: (x[0], x[1]))
 
 
 def main() -> int:

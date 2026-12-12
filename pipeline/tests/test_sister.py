@@ -25,3 +25,8 @@ def test_far_end_not_linked():
 
 def test_sister_file_missing():
     assert find_links([(1, 1.0, 21.8, 47.16)], INDEX, lambda k: None) == []
+
+
+def test_one_link_per_sister_road():
+    ends = [(3, 7.58, 21.8001, 47.1601), (3, 7.91, 21.8, 47.16)]
+    assert len(find_links(ends, INDEX, FILES.get)) == 1
