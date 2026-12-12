@@ -1,7 +1,9 @@
 """Phase 2: road attributes along the km (borna.attribute_event).
 
 Every attribute value is placed on a road's km range and keeps its source, date and licence:
-  - OSM, per way on the road: surface, lanes, maxspeed, width, bridge, tunnel (values as tagged)
+  - OSM, per way on the road: surface, lanes, maxspeed, width, bridge, tunnel, maxheight,
+    maxweight, maxaxleload (values as tagged), carriageway = 'dual' where a national road is
+    mapped as two one-way carriageways
   - open AADT (Directive 2002/49/CE major-roads reporting, data.gov.ro): aadt per section
   - European routes (OSM route relations network=e-road): eroad = 'E60' on the roads they follow
   - horizontal curves from Bornă's own (OSM-derived) centrelines: curve (see curves.py)
@@ -38,6 +40,12 @@ OSM_TAGS = {           # attribute_event.type -> OSM column / tag expression
     "width": "w.tags->>'width'",
     "bridge": "w.bridge",
     "tunnel": "w.tunnel",
+    "maxheight": "w.tags->>'maxheight'",
+    "maxweight": "w.tags->>'maxweight'",
+    "maxaxleload": "w.tags->>'maxaxleload'",
+    # one carriageway of a dual road (national roads only: one-way streets in towns are not)
+    "carriageway": "CASE WHEN w.oneway IN ('yes', '-1') AND x.category IN ('A', 'DX', 'DN', 'V')"
+                   " THEN 'dual' END",
 }
 
 MERGE_SQL = f"""

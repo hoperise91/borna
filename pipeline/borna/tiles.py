@@ -28,7 +28,11 @@ from borna.romania import county_code
 
 WEB_DATA = ROOT / "web" / "public" / "data"
 MIN_ZOOM = {"A": 5, "DX": 5, "DN": 5, "V": 7, "DJ": 7, "DC": 9, "DP": 10}
-OBJECT_MIN_ZOOM = {"border": 6, "ferry": 6, "junction": 8, "toll": 8, "level_crossing": 11}
+OBJECT_MIN_ZOOM = {"border": 6, "ferry": 6, "junction": 8, "toll": 8, "tunnel": 9, "level_crossing": 11,
+                   "limit": 11, "speed_camera": 11, "bridge": 12, "bus_stop": 13}
+# Attribute layers that only make sense closer in (keeps borna.pmtiles lean): gradient stretches
+# are short and many.
+LAYER_MIN_ZOOM = {"gradient": 8}
 COORD_DECIMALS = 6          # ~0.1 m
 SIMPLIFY_M = 2              # per-road JSON geometry, in Stereo 70
 
@@ -45,6 +49,15 @@ WIDTH_M_SQL = """
     CASE WHEN replace(substring(value from '^[0-9]+(?:[.,][0-9]+)?'), ',', '.')::numeric
               BETWEEN 2.5 AND 40
          THEN replace(substring(value from '^[0-9]+(?:[.,][0-9]+)?'), ',', '.')::numeric END"""
+
+# Short detail of an object for its label: 'l:<length m>' (bridges, tunnels), 'h:<m>;w:<t>;a:<t>'
+# (height, weight and axle-load limits, the number as tagged), 's:<km/h>' (speed cameras).
+NUM = "replace(substring(p.props->>'{k}' from '[0-9]+(?:[.,][0-9]+)?'), ',', '.')"
+OBJECT_DETAIL_SQL = f"""nullif(concat_ws(';',
+    'l:' || (p.props->>'length_m'),
+    'h:' || {NUM.format(k="maxheight")}, 'w:' || {NUM.format(k="maxweight")},
+    'a:' || {NUM.format(k="maxaxleload")},
+    CASE WHEN p.type = 'speed_camera' THEN 's:' || {NUM.format(k="maxspeed")} END), '')"""
 
 ROAD_KEY_SQL = "CASE WHEN r.county IS NULL THEN r.ref ELSE r.county || '-' || r.ref END"
 
@@ -86,15 +99,21 @@ def export_tiles(conn, tmp: Path) -> None:
                               ("maxspeed", "maxspeed", "value"),
                               ("aadt", "aadt", "value::int"),
                               ("width", "width", WIDTH_M_SQL),
-                              ("lanes", "lanes", "nullif(substring(value from '^[0-9]+'), '')::int")):
+                              ("lanes", "lanes", "nullif(substring(value from '^[0-9]+'), '')::int"),
+                              ("gradient", "gradient",
+                               ("array_position(ARRAY['0_3','3_5','5_7','7_10','10_'], "
+                                "split_part(value, ':', 1)) - 1"))):
         layers[layer] = _geojsonseq(conn, tmp / f"{layer}.geojsonl", f"""
             SELECT json_build_object(
                 'type', 'Feature',
-                'tippecanoe', json_build_object('minzoom', {minzoom.replace('r.category', 'x.category')}),
+                'tippecanoe', json_build_object('minzoom', greatest(
+                    {minzoom.replace('r.category', 'x.category')}, {LAYER_MIN_ZOOM.get(layer, 0)})),
                 'properties', json_build_object('v', {value}, 't', x.category),
                 'geometry', ST_AsGeoJSON(x.geom, {COORD_DECIMALS})::json)
             FROM ({EVENT_GEOM_SQL}) x
-            WHERE NOT ST_IsEmpty(x.geom) AND {value} IS NOT NULL""", (typ,))
+            WHERE NOT ST_IsEmpty(x.geom) AND {value} IS NOT NULL
+              -- gradient: only from 3 percent; the map draws the rest of the road in the flat colour
+              AND (x.type <> 'gradient' OR split_part(x.value, ':', 1) <> '0_3')""", (typ,))
     # Point objects (level crossings, interchanges, borders, tolls) with their road and km.
     layers["objects"] = _geojsonseq(conn, tmp / "objects.geojsonl", f"""
         SELECT json_build_object(
@@ -103,6 +122,7 @@ def export_tiles(conn, tmp: Path) -> None:
                 f"WHEN '{k}' THEN {z}" for k, z in OBJECT_MIN_ZOOM.items())} ELSE 11 END),
             'properties', json_strip_nulls(json_build_object(
                 'y', p.type, 'n', p.props->>'name', 'x', p.props->>'ref',
+                'd', {OBJECT_DETAIL_SQL},
                 'k', {ROAD_KEY_SQL}, 'r', r.ref, 'm', p.km)),
             'geometry', ST_AsGeoJSON(p.geom, {COORD_DECIMALS})::json)
         FROM borna.point_object p JOIN borna.road r USING (road_id)""")
@@ -162,10 +182,25 @@ def export_roads(conn) -> int:
             [float(f), float(t), value, source])
 
     objects: dict[int, list] = {}
-    for road_id, km, typ, name, ref in conn.execute("""
-            SELECT road_id, km, type, props->>'name', props->>'ref'
-            FROM borna.point_object ORDER BY road_id, km"""):
-        objects.setdefault(road_id, []).append([float(km), typ, name, ref])
+    for road_id, km, typ, name, ref, detail in conn.execute(f"""
+            SELECT road_id, km, type, props->>'name', props->>'ref', {OBJECT_DETAIL_SQL}
+            FROM borna.point_object p ORDER BY road_id, km"""):
+        objects.setdefault(road_id, []).append(
+            [float(km), typ, name, ref] + ([detail] if detail else []))
+
+    sister: dict[int, list] = {}
+    if conn.execute("SELECT to_regclass('borna.sister_link') IS NOT NULL").fetchone()[0]:
+        for road_id, km, site, key, ref, category in conn.execute("""
+                SELECT road_id, km, sister, key, ref, category FROM borna.sister_link
+                ORDER BY road_id, km"""):
+            sister.setdefault(road_id, []).append([float(km), site, key, ref, category])
+
+    profiles: dict[int, dict] = {}
+    if conn.execute("SELECT to_regclass('borna.road_profile') IS NOT NULL").fetchone()[0]:
+        for road_id, km, h, up, down in conn.execute(
+                "SELECT road_id, km, h, up_m, down_m FROM borna.road_profile"):
+            profiles[road_id] = {"km": [None if v is None else round(v, 3) for v in km], "h": [None if v is None else round(v) for v in h],
+                                 "up": up, "down": down}
 
     owners = {(ref, county): owner for ref, county, owner in conn.execute("""
         SELECT ref, county, min(owner) FROM borna.register_entry
@@ -226,8 +261,12 @@ def export_roads(conn) -> int:
             "bbox": [float(v) for v in bbox] if bbox else None,
             "segments": segments.get(road_id, []),
             "attributes": attrs.get(road_id, {}),
-            "objects": objects.get(road_id, []),  # [km, type, name, ref]
+            "objects": objects.get(road_id, []),  # [km, type, name, ref, detail?]
         }
+        if road_id in sister:
+            doc["sister"] = sister[road_id]  # [km, site, key, ref, category]: continues abroad
+        if road_id in profiles:
+            doc["profile"] = profiles[road_id]  # km, h (m, None between pieces), up/down (m)
         if county is None and ref in counties:
             doc["counties"] = counties[ref]
         if (ref, county) in now_national:

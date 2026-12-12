@@ -7,13 +7,15 @@ import { countyName } from "../lib/counties";
 import { MAPLIBRE_RO, type Strings } from "../lib/i18n";
 import {
   CATEGORY_COLOR, type Quality, type Road, type Source, fetchRoad, fetchSources,
-  formatKm, formatLength, hasStaticPage, parseQuery, qualityShares,
+  formatKm, formatLength, hasStaticPage, parseQuery, qualityShares, sisterHref, SISTER_SITES,
 } from "../lib/roads";
 import { liveStrip } from "../lib/strip";
+import { liveProfile } from "../lib/profile";
 
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const ATTR_ORDER = ["surface", "lanes", "maxspeed", "aadt", "width", "bridge", "tunnel", "built_up"];
+const ATTR_ORDER = ["surface", "lanes", "maxspeed", "aadt", "width", "bridge", "tunnel", "built_up",
+  "maxheight", "maxweight", "maxaxleload", "carriageway"];
 
 export async function initRoadPage(root: HTMLElement) {
   // Precision details are for the maintainer only (?detalii=1 on the map turns them on).
@@ -69,6 +71,9 @@ export async function initRoadPage(root: HTMLElement) {
           ${onMap && details ? `<dt>${esc(s.km_quality)}</dt><dd>${(["calibrated", "interpolated", "estimated"] as Quality[])
             .filter((q) => shares[q] > 0.005)
             .map((q) => `<span class="q" data-q="${q}">${Math.round(shares[q] * 100)}% ${esc(S[`q_${q}`])}</span>`).join("<br>")}</dd>` : ""}
+          ${(road.sister ?? []).map(([k, site, key, ref, c]) => { const href = sisterHref(site, key, c, lang);
+            return href ? `<dt>${esc(s.continues_abroad)}</dt><dd><a href="${esc(href)}" rel="noopener">${esc(
+              s.continues_as.replace("{ref}", ref).replace("{site}", SISTER_SITES[site].name))} →</a><br><span class="mono small muted">km ${formatKm(k)}</span></dd>` : ""; }).join("")}
           <dt>${esc(s.legal_source)}</dt><dd class="small">${esc(road.legal_source ?? (road.lrs.status === "osm_only" ? "—" : ""))}${hg?.url ? ` · <a href="${esc(hg.url)}" rel="noopener">legislatie.just.ro</a>` : ""}</dd>
         </dl>
         ${onMap ? `<form class="rp-goto" id="rp-goto"><input inputmode="decimal" aria-label="${esc(s.go_to_km)}"
@@ -80,6 +85,9 @@ export async function initRoadPage(root: HTMLElement) {
     ${onMap ? `<h2>${esc(s.strip_title)}</h2>
       <div class="card rp-strip"><div id="rp-strip"></div></div>
       <p class="rp-note">${esc(s.strip_note)}${road.attributes.built_up ? ` ${esc(s.built_up)}: ${esc(s.built_up_note)}.` : ""}</p>` : ""}
+
+    ${onMap && road.profile ? `<h2>${esc(s.profile_title)}</h2>
+      <div class="card rp-strip"><div id="rp-profile"></div></div>` : ""}
 
     ${road.counties?.length ? `<h2>${esc(s.by_county)}</h2>
       <div class="table-wrap"><table><thead><tr><th>${esc(s.county)}</th><th class="num">${esc(s.km_from)}</th>
@@ -104,6 +112,8 @@ export async function initRoadPage(root: HTMLElement) {
 
   if (!onMap) return;
   liveStrip(root.querySelector<HTMLElement>("#rp-strip")!, road, s, { hide: details ? [] : ["quality"] });
+  const profileEl = root.querySelector<HTMLElement>("#rp-profile");
+  if (profileEl) liveProfile(profileEl, road, s, lang);
   root.querySelector("#rp-goto")!.addEventListener("submit", (e) => {
     e.preventDefault();
     const v = (e.currentTarget as HTMLFormElement).querySelector("input")!.value;

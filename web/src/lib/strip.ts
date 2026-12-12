@@ -2,7 +2,7 @@
 import type { Strings } from "./i18n";
 import {
   type Road, type Event, CURVE_COLOR, QUALITY_COLOR, parseCurve, SURFACE_COLOR, aadtColor, formatKm, speedColor,
-  surfaceClass,
+  surfaceClass, GRADIENT_COLOR, GRADIENT_LABEL, parseGradient,
 } from "./roads";
 
 interface Band {
@@ -71,6 +71,16 @@ export function bands(road: Road, s: Strings): Band[] {
       items: ev("curve").map(([f, t, v]) => {
         const c = parseCurve(v);
         return { f, t, color: CURVE_COLOR[c.cls] ?? "#999", text: `${T[`curve_${c.side}`]}, R ≈ ${c.r} m (${T[`c_${c.cls}`]})` };
+      }),
+    });
+  }
+  if (ev("gradient").length) {
+    out.push({
+      id: "gradient", label: s.gradient,
+      items: ev("gradient").map(([f, t, v]) => {
+        const g = parseGradient(v);
+        const dir = g.cls === 0 ? GRADIENT_LABEL[0] : g.pct > 0 ? `↗ ${s.gradient_up}` : `↘ ${s.gradient_down}`;
+        return { f, t, color: GRADIENT_COLOR[g.cls], text: `${Math.abs(g.pct).toFixed(1)} % ${dir}` };
       }),
     });
   }

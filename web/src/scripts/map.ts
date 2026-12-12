@@ -11,7 +11,7 @@ import {
   CATEGORY_COLOR, CATEGORY_ORDER, DATA_URL, QUALITY_COLOR, SURFACE_COLOR, type IndexRow,
   type LonLat, type Quality, type Road, fetchIndex, fetchRoad, fold, formatKm, formatLength,
   locate, measure, parseQuery, qualityShares, fetchSources, surfaceClass, parseCurve, type Event,
-  roadHref,
+  roadHref, sisterHref, SISTER_SITES, GRADIENT_COLOR, GRADIENT_LABEL, parseGradient, parseDetail,
 } from "../lib/roads";
 import { liveStrip, stripBands } from "../lib/strip";
 import {
@@ -270,6 +270,9 @@ export function initMap(root: HTMLElement) {
         "line-color": widthColor(["*", ["to-number", ["get", "v"], 0], LANE_WIDTH]) } }, before);
     map.addLayer({ id: "width", type: "line", source: "borna", "source-layer": "width", layout: { ...line, visibility: "none" },
       paint: { "line-width": width(1.5, 1), "line-color": widthColor(["to-number", ["get", "v"], 0]) } }, before);
+    map.addLayer({ id: "gradient", type: "line", source: "borna", "source-layer": "gradient", layout: { ...line, visibility: "none" },
+      paint: { "line-width": width(1.15), "line-color": [
+        "match", ["get", "v"], ...GRADIENT_COLOR.flatMap((c, i) => [i, c]), "#a3a3a3"] as unknown as ExpressionSpecification } }, before);
     map.addLayer({ id: "sel-line", type: "line", source: "sel", layout: line,
       paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3, 14, 8] } }, before);
     for (const c of Object.keys(CATEGORY_COLOR)) {
@@ -313,8 +316,17 @@ export function initMap(root: HTMLElement) {
   }
 
   // "Nod rutier 5 · Bărcănești", "Punct de trecere a frontierei · Borș"
-  function objectLabel(type: string, name?: string | null, ref?: string | null): string {
-    return [T[`one_${type}`] ?? type, [ref, name].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+  function objectLabel(type: string, name?: string | null, ref?: string | null, detail?: string | null): string {
+    return [T[`one_${type}`] ?? type, [ref, name].filter(Boolean).join(" "), detailText(detail)]
+      .filter(Boolean).join(" · ");
+  }
+  // 'l:120;h:3.5;w:7.5' -> "120 m · înălțime max. 3,5 m · masă max. 7,5 t"
+  function detailText(detail?: string | null): string {
+    const d = parseDetail(detail);
+    const n = (x: number) => x.toLocaleString(lang === "ro" ? "ro-RO" : "en-GB", { maximumFractionDigits: 2 });
+    return [d.l != null ? `${n(d.l)} m` : "", d.h != null ? `${s.limit_h} ${n(d.h)} m` : "",
+      d.w != null ? `${s.limit_w} ${n(d.w)} t` : "", d.a != null ? `${s.limit_a} ${n(d.a)} t` : "",
+      d.s != null ? `${d.s} km/h` : ""].filter(Boolean).join(" · ");
   }
   map.on("style.load", addOverlays);
 
@@ -394,7 +406,7 @@ export function initMap(root: HTMLElement) {
       clearHover();
       map.getCanvas().style.cursor = "pointer";
       hoverPopup.setLngLat(map.unproject(p)).setHTML(`<span class="hv">${esc(objectLabel(
-        obj.properties.y, obj.properties.n, obj.properties.x))}</span>`).addTo(map);
+        obj.properties.y, obj.properties.n, obj.properties.x, obj.properties.d))}</span>`).addTo(map);
       return;
     }
     const sn = snapTo(p);
@@ -442,6 +454,7 @@ export function initMap(root: HTMLElement) {
       ? map.queryRenderedFeatures(box, { layers: [layer] })[0]?.properties.v : undefined;
     if (mode === "surface") { const v = at("surface"); return v != null ? T[`s_${v}`] ?? String(v) : null; }
     if (mode === "maxspeed") { const v = at("maxspeed"); return v == null ? null : /^\d+$/.test(String(v)) ? `${v} km/h` : String(v); }
+    if (mode === "gradient") { const v = at("gradient"); return v != null ? GRADIENT_LABEL[Number(v)] ?? null : GRADIENT_LABEL[0]; }
     if (mode === "aadt") { const v = at("aadt"); return v != null ? `${num(Number(v), 0)} ${s.vehicles_day}` : null; }
     if (mode === "width") {
       const w = at("width");
@@ -628,8 +641,10 @@ export function initMap(root: HTMLElement) {
   function applyMode() {
     if (!map.getLayer("roads")) return;
     const neutral = darkBackground() ? "#9a958a" : "#cdc6b8";
-    map.setPaintProperty("roads", "line-color", mode === "category" ? catColor : mode === "owner" ? ownerColor : neutral);
-    const shown: Record<string, Mode> = { surface: "surface", maxspeed: "maxspeed", aadt: "aadt", lanes: "width", width: "width" };
+    // gradient tiles hold only stretches ≥ 3 %: the road itself is drawn in the flat colour
+    map.setPaintProperty("roads", "line-color", mode === "category" ? catColor : mode === "owner" ? ownerColor
+      : mode === "gradient" ? GRADIENT_COLOR[0] : neutral);
+    const shown: Record<string, Mode> = { surface: "surface", maxspeed: "maxspeed", aadt: "aadt", lanes: "width", width: "width", gradient: "gradient" };
     for (const [id, m] of Object.entries(shown)) map.setLayoutProperty(id, "visibility", m === mode ? "visible" : "none");
     const row = (color: string, label: string, h = 5) =>
       `<div class="row"><span class="sw" style="background:${color};height:${h}px"></span>${esc(label)}</div>`;
@@ -648,6 +663,8 @@ export function initMap(root: HTMLElement) {
     if (mode === "width") html = WIDTH_STEPS.map(([m, c], i) => row(c,
       i === 0 ? `< ${WIDTH_STEPS[1][0]} m` : i === WIDTH_STEPS.length - 1 ? `≥ ${m} m` : `${m}–${WIDTH_STEPS[i + 1][0]} m`)).join("")
       + `<div class="small muted" style="max-width:220px;margin-top:4px">${esc(s.width_note)}</div>`;
+    if (mode === "gradient") html = GRADIENT_COLOR.map((c, i) => row(c, GRADIENT_LABEL[i])).join("")
+      + `<div class="small muted" style="max-width:220px;margin-top:4px">${esc(s.gradient_note)}</div>`;
     legend.innerHTML = html;
   }
 
@@ -847,10 +864,11 @@ export function initMap(root: HTMLElement) {
     const through = road.counties ? [...new Set(road.counties.map((c) => c[0]))] : road.through ?? [];
     const srcIds = new Set(Object.values(road.attributes).flat().map((e) => e[3]));
     // The strip shows the ticked data types that are drawn along the road.
-    const stripOnly = ["surface", "lanes", "built_up", "maxspeed", "aadt", "structures", "curve"].filter((id) => shownData.has(id as DataId));
+    const stripOnly = ["surface", "lanes", "built_up", "maxspeed", "aadt", "structures", "curve", "gradient"].filter((id) => shownData.has(id as DataId));
     const stripLabels = onMap ? stripBands(road, s, { compact: true, only: stripOnly }).map((b) => b.label) : [];
     const sources = [road.legal_source?.split(" (")[0] ?? (road.lrs.status === "osm_only" ? "" : "HG 540/2000"),
-      onMap ? "© OpenStreetMap (ODbL)" : "", srcIds.has("aadt_end") ? "MMAP, data.gov.ro (CC BY 4.0)" : ""].filter(Boolean);
+      onMap ? "© OpenStreetMap (ODbL)" : "", srcIds.has("aadt_end") ? "MMAP, data.gov.ro (CC BY 4.0)" : "",
+      srcIds.has("copdem") ? "Copernicus DEM (© DLR e.V., © Airbus DS, EU/ESA)" : ""].filter(Boolean);
 
     view.innerHTML = `<section>${backBtn()}
       <div class="detail-head">${shield(road.ref, road.category, true)}
@@ -874,6 +892,9 @@ export function initMap(root: HTMLElement) {
             `<span style="width:${shares[q] * 100}%;background:${QUALITY_COLOR[q]}"></span>`).join("")}</div></dd>` : ""}
         <dt>${esc(s.administrator)}</dt><dd>${esc((s as Record<string, string>)[`owner_${OWNER_OF[road.category] ?? "private"}`])}${road.owner ? ` · ${esc(road.owner)}` : ""}</dd>
         ${through.length ? `<dt>${esc(s.through)}</dt><dd>${through.map((c) => esc(countyName(c))).join(", ")}</dd>` : ""}
+        ${(road.sister ?? []).map(([k, site, key, ref, c]) => { const href = sisterHref(site, key, c, lang);
+          return href ? `<dt>${esc(s.continues_abroad)}</dt><dd><a href="${esc(href)}" rel="noopener">${esc(
+            s.continues_as.replace("{ref}", ref).replace("{site}", SISTER_SITES[site].name))} →</a> <span class="mono small muted">km ${formatKm(k)}</span></dd>` : ""; }).join("")}
         ${aadt.length ? `<dt>${esc(s.aadt)}</dt><dd>${Math.min(...aadt).toLocaleString()} – ${Math.max(...aadt).toLocaleString()} ${esc(s.vehicles_day)}</dd>` : ""}
       </dl>
       ${onMap ? `<form class="goto" id="goto"><input inputmode="decimal" placeholder="${esc(s.go_to_km)}, ${formatKm(((road.km_from ?? 0) + (road.km_to ?? 0)) / 2)}" aria-label="${esc(s.go_to_km)}"/>
@@ -917,7 +938,8 @@ export function initMap(root: HTMLElement) {
   function srcText(id: string): string {
     const v = sourceVersion[id];
     const date = v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join(".") : v;
-    const name = id === "osm" ? "OpenStreetMap" : id === "aadt_end" ? "MMAP, data.gov.ro" : id === "hg540" ? "HG 540/2000" : id;
+    const name = id === "osm" ? "OpenStreetMap" : id === "aadt_end" ? "MMAP, data.gov.ro" : id === "hg540" ? "HG 540/2000"
+      : id === "copdem" ? "Copernicus DEM" : id;
     return `${name}${date && id !== "hg540" ? ` · ${date}` : ""}`;
   }
 
@@ -975,6 +997,34 @@ export function initMap(root: HTMLElement) {
           } else if (road.attributes.curve) { val = s.curve_straight; src = "osm"; }
           break;
         }
+        case "gradient": {
+          const g = ev("gradient");
+          if (g) {
+            const p = parseGradient(g[2]);
+            const pct = Math.abs(p.pct).toLocaleString(locale, { maximumFractionDigits: 1 });
+            val = p.cls === 0 ? `${pct} % (${GRADIENT_LABEL[0]})` : `${pct} % ${p.pct > 0 ? s.gradient_up : s.gradient_down}`;
+            src = g[3];
+          }
+          break;
+        }
+        case "carriageway": { // only worked out for national roads
+          const c = ev("carriageway");
+          if (c) { val = s.cw_dual; src = c[3]; }
+          else if (["A", "DX", "DN", "V"].includes(road.category) && road.segments.length) { val = s.cw_single; src = "osm"; }
+          break;
+        }
+        case "limits": { // "no data" never reads as "no limit"
+          const parts = ([["maxheight", s.limit_h, "m"], ["maxweight", s.limit_w, "t"], ["maxaxleload", s.limit_a, "t"]] as const)
+            .map(([t, label, unit]) => {
+              const e = ev(t);
+              if (!e) return "";
+              src = e[3];
+              const n = e[2].match(/[0-9]+(?:[.,][0-9]+)?/)?.[0];
+              return n ? `${label} ${n.replace(".", lang === "ro" ? "," : ".")} ${unit}` : `${label} ${e[2]}`;
+            }).filter(Boolean);
+          val = parts.length ? parts.join(" · ") : s.limits_none;
+          break;
+        }
         case "built_up": { // an estimate: say so; no stretch here = outside, when the road has data
           const b = ev("built_up");
           if (b) { val = `${s.built_up_in}${b[2] !== "-" ? ` · ${b[2]}` : ""} (${s.estimated_short})`; src = b[3]; }
@@ -994,8 +1044,8 @@ export function initMap(root: HTMLElement) {
     return `<h3 class="at-point-h">${esc(s.at_point)}</h3>
       <dl class="facts at-point">${rows.map(([l, v, src]) =>
         `<dt>${esc(l)}</dt><dd${src ? ` title="${esc(s.sources)}: ${esc(srcText(src))}"` : ""}>${esc(v)}</dd>`).join("")}
-      ${near.length ? `<dt>${esc(s.nearby)}</dt><dd>${near.map(([k, t, n, r]) =>
-        `<button type="button" class="near" data-km="${k}"><span class="dot" style="background:${OBJECT_COLOR[t as keyof typeof OBJECT_COLOR]}"></span><span><span class="mono small muted">km ${formatKm(k)}</span> ${esc(objectLabel(t, n, r))}</span></button>`).join("")}</dd>` : ""}</dl>`;
+      ${near.length ? `<dt>${esc(s.nearby)}</dt><dd>${near.map(([k, t, n, r, d]) =>
+        `<button type="button" class="near" data-km="${k}"><span class="dot" style="background:${OBJECT_COLOR[t as keyof typeof OBJECT_COLOR]}"></span><span><span class="mono small muted">km ${formatKm(k)}</span> ${esc(objectLabel(t, n, r, d))}</span></button>`).join("")}</dd>` : ""}</dl>`;
   }
 
   function countyAtKm(road: Road, km: number | undefined): string | null {

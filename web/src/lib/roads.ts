@@ -26,7 +26,9 @@ export interface Road {
   attributes: Record<string, Event[]>;
   counties?: [string, number | null, number | null, number | null][];
   through?: string[]; // counties passed (roads without HG 540 county sections)
-  objects?: [number, string, string | null, string | null][]; // [km, type, name, ref]
+  objects?: [number, string, string | null, string | null, string?][]; // [km, type, name, ref, detail]
+  sister?: [number, string, string, string, string | null][]; // [km, site, key, ref, category]
+  profile?: { km: (number | null)[]; h: (number | null)[]; up: number; down: number }; // DEM, m
   now_national?: string; // county road HG 540 still lists, now this national road (DJ113 CV → DN11C)
 }
 
@@ -239,4 +241,37 @@ export const CURVE_COLOR: Record<string, string> = {
 export function parseCurve(v: string): { cls: string; r: number; side: "L" | "R"; turn: number } {
   const [cls, r, side, turn] = v.split(":");
   return { cls, r: Number(r), side: side === "L" ? "L" : "R", turn: Number(turn) };
+}
+
+// Gradient (NVDB classes): event value '<class>:<mean %, signed in the km direction>'.
+export const GRADIENT_CLASSES = ["0_3", "3_5", "5_7", "7_10", "10_"] as const;
+export const GRADIENT_COLOR = ["#9cc98a", "#f2d15c", "#ef9a45", "#d64b3d", "#7a1f12"];
+export const GRADIENT_LABEL = ["< 3 %", "3–5 %", "5–7 %", "7–10 %", "> 10 %"];
+export function parseGradient(v: string): { cls: number; pct: number } {
+  const [c, pct] = v.split(":");
+  return { cls: Math.max(GRADIENT_CLASSES.indexOf(c as never), 0), pct: Number(pct) };
+}
+
+/** Object detail 'l:120;h:3.5' -> { l: 120, h: 3.5 } (length m, height m, weight t, axle t, speed). */
+export function parseDetail(d?: string | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const part of (d ?? "").split(";")) {
+    const [k, v] = part.split(":");
+    if (k && v && Number.isFinite(Number(v))) out[k] = Number(v);
+  }
+  return out;
+}
+
+// The sister site across the border (Szelvény, Hungary): where a road continues.
+export const SISTER_SITES: Record<string, { name: string; url: string; road: Record<string, string>;
+  enCategories: Set<string> }> = {
+  szelveny: { name: "Szelvény", url: "https://szelvenykm.hu", road: { ro: "/ut/", en: "/en/road/" },
+    enCategories: new Set(["M", "F", "OK"]) },
+};
+export function sisterHref(site: string, key: string, category: string | null, lang: string): string | null {
+  const s = SISTER_SITES[site];
+  if (!s) return null;
+  const base = `${s.url}${s.road[lang] ?? s.road.ro}`;
+  return lang !== "en" || (category && s.enCategories.has(category))
+    ? `${base}${encodeURIComponent(key)}/` : `${base}?r=${encodeURIComponent(key)}`;
 }
